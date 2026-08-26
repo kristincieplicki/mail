@@ -20,6 +20,8 @@ import { handleReplyEmail, handleForwardEmail } from "./routes/reply-forward";
 import { Folders } from "../shared/folders";
 import type { Env } from "./types";
 import { requireMailbox, type MailboxContext } from "./lib/mailbox";
+import { readAccessEmail, requireStaffRole } from "./sizesall/acl";
+import { registerStaffRoutes } from "./sizesall/staff-api";
 
 type AppContext = Context<MailboxContext>;
 
@@ -81,7 +83,20 @@ app.use("/api/*", cors({
 		return undefined;
 	},
 }));
+app.use("/api/v1/mailboxes", async (c, next) => {
+	if (!(await requireStaffRole(c.env, readAccessEmail(c.req), "staff"))) {
+		return c.json({ error: "Not authorized" }, 403);
+	}
+	await next();
+});
+app.use("/api/v1/mailboxes/*", async (c, next) => {
+	if (!(await requireStaffRole(c.env, readAccessEmail(c.req), "staff"))) {
+		return c.json({ error: "Not authorized" }, 403);
+	}
+	await next();
+});
 app.use("/api/v1/mailboxes/:mailboxId/*", requireMailbox);
+registerStaffRoutes(app);
 
 // -- Config ---------------------------------------------------------
 
@@ -100,6 +115,9 @@ app.get("/api/v1/mailboxes", async (c) => {
 });
 
 app.post("/api/v1/mailboxes", async (c) => {
+	if (!(await requireStaffRole(c.env, readAccessEmail(c.req), "admin"))) {
+		return c.json({ error: "Admin access required to create mailboxes" }, 403);
+	}
 	const { name, settings, email: rawEmail } = CreateMailboxBody.parse(await c.req.json());
 	const email = rawEmail.toLowerCase();
 	const allowedAddresses = (c.env.EMAIL_ADDRESSES ?? []) as string[];
@@ -133,6 +151,9 @@ app.put("/api/v1/mailboxes/:mailboxId", async (c) => {
 });
 
 app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {
+	if (!(await requireStaffRole(c.env, readAccessEmail(c.req), "admin"))) {
+		return c.json({ error: "Admin access required to delete mailboxes" }, 403);
+	}
 	const mailboxId = c.req.param("mailboxId")!;
 	const key = `mailboxes/${mailboxId}.json`;
 	if (!(await c.env.BUCKET.head(key))) return c.json({ error: "Not found" }, 404);

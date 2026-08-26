@@ -12,10 +12,10 @@ import {
 	Text,
 	useKumoToastManager,
 } from "@cloudflare/kumo";
-import { EnvelopeIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { EnvelopeIcon, GearSixIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { Link as RouterLink } from "react-router";
+import { Link as RouterLink, useNavigate } from "react-router";
 import api from "~/services/api";
 import {
 	useCreateMailbox,
@@ -23,13 +23,17 @@ import {
 	useMailboxes,
 } from "~/queries/mailboxes";
 import { queryKeys } from "~/queries/keys";
+import { useMe } from "~/sizesall/staff";
 
 export function meta() {
-	return [{ title: "Agentic Inbox" }];
+	return [{ title: "Kits ID Inbox" }];
 }
 
 export default function HomeRoute() {
 	const toastManager = useKumoToastManager();
+	const navigate = useNavigate();
+	const { data: me } = useMe();
+	const canManageMailboxes = me?.canManageMailboxes === true;
 	const { data: mailboxes = [], refetch: refetchMailboxes, isFetched: mailboxesFetched } = useMailboxes();
 	const createMailbox = useCreateMailbox();
 	const deleteMailbox = useDeleteMailbox();
@@ -67,6 +71,7 @@ export default function HomeRoute() {
 	const autoCreateDone = useRef(false);
 	useEffect(() => {
 		if (autoCreateDone.current) return;
+		if (!canManageMailboxes) return;
 		if (emailAddresses.length === 0 || !mailboxesFetched) return;
 		const existingEmails = new Set(
 			mailboxes.map((m) => m.email.toLowerCase()),
@@ -87,7 +92,7 @@ export default function HomeRoute() {
 			}),
 		).then(() => { if (!cancelled) refetchMailboxes(); });
 		return () => { cancelled = true; };
-	}, [emailAddresses, mailboxes, refetchMailboxes]);
+	}, [canManageMailboxes, emailAddresses, mailboxes, refetchMailboxes]);
 
 	const handleCreate = async (e: FormEvent) => {
 		e.preventDefault();
@@ -137,7 +142,21 @@ export default function HomeRoute() {
 			}))
 		: mailboxes;
 
-	const isLoading = !configData;
+	const isLoading = !configData || !me;
+
+	if (me && !me.role) {
+		return (
+			<div className="min-h-screen bg-kumo-recessed">
+				<div className="mx-auto max-w-2xl px-4 py-16">
+					<h1 className="text-2xl font-bold text-kumo-default mb-2">Not authorized</h1>
+					<p className="text-sm text-kumo-subtle">
+						Signed in as {me.email || "unknown"}. Ask an admin to add this email
+						on the Staff page.
+					</p>
+				</div>
+			</div>
+		);
+	}
 
 	return (
 		<div className="min-h-screen bg-kumo-recessed">
@@ -145,15 +164,26 @@ export default function HomeRoute() {
 				<div className="mb-8">
 					<div className="flex items-center justify-between">
 						<h1 className="text-2xl font-bold text-kumo-default">Mailboxes</h1>
-						{!isConfigured && (
-							<Button
-								variant="primary"
-								icon={<PlusIcon size={16} />}
-								onClick={() => setIsCreateOpen(true)}
-							>
-								New Mailbox
-							</Button>
-						)}
+						<div className="flex items-center gap-2">
+							{!isConfigured && canManageMailboxes && (
+								<Button
+									variant="primary"
+									icon={<PlusIcon size={16} />}
+									onClick={() => setIsCreateOpen(true)}
+								>
+									New Mailbox
+								</Button>
+							)}
+							{me?.role === "admin" && (
+								<Button
+									variant="ghost"
+									shape="square"
+									icon={<GearSixIcon size={20} />}
+									aria-label="Settings"
+									onClick={() => navigate("/staff")}
+								/>
+							)}
+						</div>
 					</div>
 					{domains.length > 0 && (
 						<p className="text-sm text-kumo-subtle mt-1">
@@ -187,7 +217,7 @@ export default function HomeRoute() {
 										{account.email}
 									</div>
 								</div>
-								{!isConfigured && (
+								{!isConfigured && canManageMailboxes && (
 									<Button
 										variant="ghost"
 										size="sm"
@@ -226,7 +256,7 @@ export default function HomeRoute() {
 									? "Your email routing is configured but no mailboxes have been created yet. They will appear here automatically."
 									: "Create a mailbox to start sending and receiving emails with your domain."}
 							</p>
-							{!isConfigured && (
+							{!isConfigured && canManageMailboxes && (
 								<Button
 									variant="primary"
 									icon={<PlusIcon size={16} />}

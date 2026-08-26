@@ -9,6 +9,7 @@ import { createRequestHandler } from "react-router";
 import { app as apiApp, receiveEmail } from "./index";
 import { EmailMCP } from "./mcp";
 import type { Env } from "./types";
+import { readAccessEmail, requireStaffRole } from "./sizesall/acl";
 
 export { MailboxDO } from "./durableObject";
 export { EmailAgent } from "./agent";
@@ -75,8 +76,6 @@ app.use("*", async (c, next) => {
 		return c.text("Invalid or expired Access token", 403);
 	}
 
-	// Authorization model note: once a teammate passes the shared Cloudflare
-	// Access policy, they can access all mailboxes in this app by design.
 	return next();
 });
 
@@ -84,9 +83,15 @@ app.use("*", async (c, next) => {
 // Must be before API routes and React Router catch-all
 const mcpHandler = EmailMCP.serve("/mcp", { binding: "EMAIL_MCP" });
 app.all("/mcp", async (c) => {
+	if (!import.meta.env.DEV && !(await requireStaffRole(c.env, readAccessEmail(c.req), "staff"))) {
+		return c.text("Forbidden", 403);
+	}
 	return mcpHandler.fetch(c.req.raw, c.env, c.executionCtx as ExecutionContext);
 });
 app.all("/mcp/*", async (c) => {
+	if (!import.meta.env.DEV && !(await requireStaffRole(c.env, readAccessEmail(c.req), "staff"))) {
+		return c.text("Forbidden", 403);
+	}
 	return mcpHandler.fetch(c.req.raw, c.env, c.executionCtx as ExecutionContext);
 });
 
