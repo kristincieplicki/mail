@@ -20,6 +20,8 @@ export interface Mailbox {
 	id: string;
 	email: string;
 	name: string;
+	updatedAt?: string;
+	unreadCount?: number;
 	settings?: MailboxSettings;
 }
 

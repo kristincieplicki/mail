@@ -6,4 +6,8 @@ export interface Env extends Cloudflare.Env {
 	POLICY_AUD: string;
 	TEAM_DOMAIN: string;
 	BOOTSTRAP_ADMIN_EMAILS?: string;
+	// Sizesall password auth. Official Access remains the fallback when unset.
+	AUTH_SECRET?: string;
+	BOOTSTRAP_ADMIN_EMAIL?: string;
+	BOOTSTRAP_ADMIN_PASSWORD?: string;
 }

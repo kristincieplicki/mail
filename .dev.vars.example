@@ -1,3 +1,9 @@
 # Cloudflare Access (required in production). TEAM_DOMAIN may be the base Access URL or the full /cdn-cgi/access/certs URL.
 POLICY_AUD=your-access-policy-audience-tag
 TEAM_DOMAIN=https://your-team.cloudflareaccess.com
+
+# Sizesall password login. AUTH_SECRET signs the session cookie.
+# Bootstrap creates the first owner when IAM is empty or that email has no password.
+AUTH_SECRET=replace-with-a-long-random-value
+BOOTSTRAP_ADMIN_EMAIL=admin@example.com
+BOOTSTRAP_ADMIN_PASSWORD=replace-with-a-strong-password

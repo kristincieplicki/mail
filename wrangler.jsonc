@@ -13,6 +13,9 @@
 		// Production deploys must also define POLICY_AUD and TEAM_DOMAIN.
 		// TEAM_DOMAIN may be the base Access URL or the full /cdn-cgi/access/certs URL.
 		// The worker now fails closed outside local development if Access is not configured.
+		// Sizesall password login (optional secrets): AUTH_SECRET, BOOTSTRAP_ADMIN_EMAIL,
+		// BOOTSTRAP_ADMIN_PASSWORD. When AUTH_SECRET is set, /login is used and Access
+		// remains as a fallback if a CF Access JWT is present.
 		"DOMAINS": "fieldslook.com",
 		"EMAIL_ADDRESSES": []
 	},

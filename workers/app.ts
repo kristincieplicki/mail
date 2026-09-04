@@ -10,6 +10,7 @@ import { app as apiApp, receiveEmail } from "./index";
 import { EmailMCP } from "./mcp";
 import type { Env } from "./types";
 import { readAccessEmail, requireStaffRole } from "./sizesall/acl";
+import { authorizeAgentPath, sizesallGate } from "./sizesall/gate";
 
 export { MailboxDO } from "./durableObject";
 export { EmailAgent } from "./agent";
@@ -41,10 +42,17 @@ function getAccessUrls(teamDomain: string) {
 }
 
 // Main app that wraps the API and adds React Router fallback
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: Env; Variables: { skipAccess?: boolean } }>();
+
+// Sizesall: session / public routes skip the official Access block below.
+app.use("*", sizesallGate);
 
 // Cloudflare Access JWT validation middleware (production only)
 app.use("*", async (c, next) => {
+	if (c.get("skipAccess")) {
+		return next();
+	}
+
 	// Skip validation in development
 	if (import.meta.env.DEV) {
 		return next();
@@ -83,13 +91,13 @@ app.use("*", async (c, next) => {
 // Must be before API routes and React Router catch-all
 const mcpHandler = EmailMCP.serve("/mcp", { binding: "EMAIL_MCP" });
 app.all("/mcp", async (c) => {
-	if (!import.meta.env.DEV && !(await requireStaffRole(c.env, readAccessEmail(c.req), "staff"))) {
+	if (!import.meta.env.DEV && !(await requireStaffRole(c.env, await readAccessEmail(c.req, c.env), "staff"))) {
 		return c.text("Forbidden", 403);
 	}
 	return mcpHandler.fetch(c.req.raw, c.env, c.executionCtx as ExecutionContext);
 });
 app.all("/mcp/*", async (c) => {
-	if (!import.meta.env.DEV && !(await requireStaffRole(c.env, readAccessEmail(c.req), "staff"))) {
+	if (!import.meta.env.DEV && !(await requireStaffRole(c.env, await readAccessEmail(c.req, c.env), "staff"))) {
 		return c.text("Forbidden", 403);
 	}
 	return mcpHandler.fetch(c.req.raw, c.env, c.executionCtx as ExecutionContext);
@@ -100,6 +108,9 @@ app.route("/", apiApp);
 
 // Agent WebSocket routing - must be before React Router catch-all
 app.all("/agents/*", async (c) => {
+	if (!import.meta.env.DEV && !(await authorizeAgentPath(c.env, await readAccessEmail(c.req, c.env), c.req.path))) {
+		return c.text("Forbidden", 403);
+	}
 	const response = await routeAgentRequest(c.req.raw, c.env);
 	if (response) return response;
 	return c.text("Agent not found", 404);

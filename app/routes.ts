@@ -10,6 +10,9 @@ import {
 
 export default [
 	index("routes/home.tsx"),
+	route("login", "sizesall/login.tsx"),
+	route("users", "sizesall/users.tsx"),
+	route("users/:userId", "sizesall/user-detail.tsx"),
 	route("staff", "routes/staff.tsx"),
 	route("mailbox/:mailboxId", "routes/mailbox.tsx", [
 		index("routes/mailbox-index.tsx"),

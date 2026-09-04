@@ -13,6 +13,7 @@ import {
 	SenderValidationError,
 	generateMessageId,
 	buildThreadingHeaders,
+	getMailboxStub,
 	listMailboxes,
 } from "./lib/email-helpers";
 import { SendEmailRequestSchema } from "./lib/schemas";
@@ -20,7 +21,9 @@ import { handleReplyEmail, handleForwardEmail } from "./routes/reply-forward";
 import { Folders } from "../shared/folders";
 import type { Env } from "./types";
 import { requireMailbox, type MailboxContext } from "./lib/mailbox";
-import { readAccessEmail, requireStaffRole } from "./sizesall/acl";
+import { readAccessEmail } from "./sizesall/acl";
+import { filterMailboxList, registerMailboxAcl } from "./sizesall/gate";
+import { registerIamRoutes } from "./sizesall/iam-api";
 import { registerStaffRoutes } from "./sizesall/staff-api";
 
 type AppContext = Context<MailboxContext>;
@@ -65,6 +68,23 @@ function boolQuery(c: AppContext, key: string): boolean | undefined {
 	return v === "true" || v === "1";
 }
 
+async function mapWithConcurrency<T, R>(
+	items: T[],
+	concurrency: number,
+	mapper: (item: T) => Promise<R>,
+): Promise<R[]> {
+	const results: R[] = new Array(items.length);
+	let nextIndex = 0;
+	const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+		while (nextIndex < items.length) {
+			const index = nextIndex++;
+			results[index] = await mapper(items[index]);
+		}
+	});
+	await Promise.all(workers);
+	return results;
+}
+
 // -- App & middleware -----------------------------------------------
 
 const app = new Hono<MailboxContext>();
@@ -83,19 +103,9 @@ app.use("/api/*", cors({
 		return undefined;
 	},
 }));
-app.use("/api/v1/mailboxes", async (c, next) => {
-	if (!(await requireStaffRole(c.env, readAccessEmail(c.req), "staff"))) {
-		return c.json({ error: "Not authorized" }, 403);
-	}
-	await next();
-});
-app.use("/api/v1/mailboxes/*", async (c, next) => {
-	if (!(await requireStaffRole(c.env, readAccessEmail(c.req), "staff"))) {
-		return c.json({ error: "Not authorized" }, 403);
-	}
-	await next();
-});
+registerMailboxAcl(app);
 app.use("/api/v1/mailboxes/:mailboxId/*", requireMailbox);
+registerIamRoutes(app);
 registerStaffRoutes(app);
 
 // -- Config ---------------------------------------------------------
@@ -111,13 +121,21 @@ app.get("/api/v1/config", (c) => {
 
 app.get("/api/v1/mailboxes", async (c) => {
 	const allMailboxes = await listMailboxes(c.env.BUCKET);
-	return c.json(allMailboxes.map((m) => ({ ...m, name: m.id })));
+	const email = await readAccessEmail(c.req, c.env);
+	const mailboxes = await filterMailboxList(c.env, email, allMailboxes);
+	const withUnreadCounts = await mapWithConcurrency(mailboxes, 10, async (mailbox) => {
+		try {
+			const folders = await getMailboxStub(c.env, mailbox.id).getFolders();
+			const inbox = folders.find((folder) => folder.id === Folders.INBOX);
+			return { ...mailbox, unreadCount: inbox?.unreadCount ?? 0 };
+		} catch {
+			return { ...mailbox, unreadCount: 0 };
+		}
+	});
+	return c.json(withUnreadCounts.map((m) => ({ ...m, name: m.id })));
 });
 
 app.post("/api/v1/mailboxes", async (c) => {
-	if (!(await requireStaffRole(c.env, readAccessEmail(c.req), "admin"))) {
-		return c.json({ error: "Admin access required to create mailboxes" }, 403);
-	}
 	const { name, settings, email: rawEmail } = CreateMailboxBody.parse(await c.req.json());
 	const email = rawEmail.toLowerCase();
 	const allowedAddresses = (c.env.EMAIL_ADDRESSES ?? []) as string[];
@@ -151,9 +169,6 @@ app.put("/api/v1/mailboxes/:mailboxId", async (c) => {
 });
 
 app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {
-	if (!(await requireStaffRole(c.env, readAccessEmail(c.req), "admin"))) {
-		return c.json({ error: "Admin access required to delete mailboxes" }, 403);
-	}
 	const mailboxId = c.req.param("mailboxId")!;
 	const key = `mailboxes/${mailboxId}.json`;
 	if (!(await c.env.BUCKET.head(key))) return c.json({ error: "Not found" }, 404);
