@@ -277,11 +277,6 @@ export default function HomeRoute() {
 							/>
 						</div>
 					</div>
-					{domains.length > 0 && (
-						<p className="text-sm text-kumo-subtle mt-1">
-							{domains.join(", ")}
-						</p>
-					)}
 				</div>
 
 				{isLoading ? (
