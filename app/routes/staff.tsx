@@ -5,5 +5,5 @@ export function meta() {
 }
 
 export default function StaffRoute() {
-	return <Navigate to="/users" replace />;
+	return <Navigate to="/settings?tab=users" replace />;
 }

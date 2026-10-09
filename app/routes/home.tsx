@@ -263,8 +263,8 @@ export default function HomeRoute() {
 									variant="ghost"
 									shape="square"
 									icon={<GearSixIcon size={20} />}
-									aria-label="Users"
-									onClick={() => navigate("/users")}
+									aria-label="Settings"
+									onClick={() => navigate("/settings")}
 								/>
 							)}
 							<Button

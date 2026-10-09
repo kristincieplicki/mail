@@ -11,7 +11,9 @@ import {
 export default [
 	index("routes/home.tsx"),
 	route("login", "sizesall/login.tsx"),
-	route("users", "sizesall/users.tsx"),
+	route("settings", "sizesall/org-settings.tsx"),
+	route("user", "sizesall/user-redirect.tsx", { id: "user-redirect" }),
+	route("users", "sizesall/user-redirect.tsx", { id: "users-redirect" }),
 	route("users/:userId", "sizesall/user-detail.tsx"),
 	route("staff", "routes/staff.tsx"),
 	route("mailbox/:mailboxId", "routes/mailbox.tsx", [

@@ -31,6 +31,11 @@ import {
 	type UserStatus,
 } from "./iam";
 import { hashPassword, verifyPassword } from "./password";
+import {
+	DEFAULT_SYSTEM_PROMPT,
+	loadDefaultAgentPrompt,
+	saveDefaultAgentPrompt,
+} from "./default-prompt";
 
 const LoginBody = z.object({
 	email: z.string().email(),
@@ -73,6 +78,10 @@ const BatchAccessBody = z.object({
 	userIds: z.array(z.string().min(1)).min(1).max(200),
 	mailboxIds: z.array(z.string().min(1)).min(1).max(500),
 	role: z.enum(["manager", "responder", "viewer"]),
+});
+
+const DefaultPromptBody = z.object({
+	prompt: z.string().max(20_000),
 });
 
 type App = Hono<MailboxContext>;
@@ -321,6 +330,33 @@ export function registerIamRoutes(app: App) {
 			memberships: iam.mailboxMembers
 				.filter((row) => row.userId === user.id)
 				.map((row) => ({ mailboxId: row.mailboxId, role: row.role })),
+		});
+	});
+
+	app.get("/api/v1/settings/default-prompt", async (c) => {
+		const email = await readAccessEmail(c.req, c.env);
+		if (!(await requireStaffRole(c.env, email, "admin"))) {
+			return c.json({ error: "Admin access required" }, 403);
+		}
+		const prompt = await loadDefaultAgentPrompt(c.env.BUCKET);
+		return c.json({
+			prompt,
+			builtin: DEFAULT_SYSTEM_PROMPT,
+			usingBuiltin: prompt.trim().length === 0,
+		});
+	});
+
+	app.put("/api/v1/settings/default-prompt", async (c) => {
+		const email = await readAccessEmail(c.req, c.env);
+		if (!(await requireStaffRole(c.env, email, "admin"))) {
+			return c.json({ error: "Admin access required" }, 403);
+		}
+		const body = DefaultPromptBody.parse(await c.req.json());
+		const prompt = await saveDefaultAgentPrompt(c.env.BUCKET, body.prompt, email);
+		return c.json({
+			prompt,
+			builtin: DEFAULT_SYSTEM_PROMPT,
+			usingBuiltin: prompt.length === 0,
 		});
 	});
 }

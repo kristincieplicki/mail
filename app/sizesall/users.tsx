@@ -1,5 +1,5 @@
 import { Button, Checkbox, Dialog, Field, Input, Loader, Select, useKumoToastManager } from "@cloudflare/kumo";
-import { ArrowLeftIcon, PlusIcon, UsersIcon } from "@phosphor-icons/react";
+import { PlusIcon, UsersIcon } from "@phosphor-icons/react";
 import { type FormEvent, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -58,24 +58,7 @@ export default function UsersRoute() {
 	const allVisibleSelected = filtered.length > 0 && selectedOnPage.length === filtered.length;
 
 	if (me.isFetched && !me.data?.canManageUsers) {
-		return (
-			<div className="min-h-screen bg-kumo-recessed">
-				<div className="mx-auto max-w-2xl px-4 py-16">
-					<h1 className="text-2xl font-bold text-kumo-default mb-2">Users</h1>
-					<p className="text-sm text-kumo-subtle">Admin access required.</p>
-					<div className="mt-6">
-						<Button
-							variant="ghost"
-							size="sm"
-							icon={<ArrowLeftIcon size={16} />}
-							onClick={() => navigate("/")}
-						>
-							Back to mailboxes
-						</Button>
-					</div>
-				</div>
-			</div>
-		);
+		return <p className="text-sm text-kumo-subtle">Admin access required.</p>;
 	}
 
 	const resetInvite = () => {
@@ -160,34 +143,23 @@ export default function UsersRoute() {
 	};
 
 	return (
-		<div className="min-h-screen bg-kumo-recessed">
-			<div className="mx-auto max-w-4xl px-4 py-8 md:px-6 md:py-16">
-				<div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-					<div>
-						<h1 className="text-2xl font-bold text-kumo-default">Users</h1>
-						<p className="text-sm text-kumo-subtle mt-1">
-							{users.data?.org.name || "Organization"} · signed in as {me.data?.email || "…"}
-						</p>
-					</div>
-					<div className="flex items-center gap-2">
-						<Button
-							variant="ghost"
-							size="sm"
-							icon={<ArrowLeftIcon size={16} />}
-							onClick={() => navigate("/")}
-						>
-							Back to mailboxes
-						</Button>
-						<Button
-							variant="primary"
-							size="sm"
-							icon={<PlusIcon size={16} />}
-							onClick={() => setInviteOpen(true)}
-						>
-							Invite user
-						</Button>
-					</div>
+		<>
+			<div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+				<div>
+					<h1 className="text-2xl font-bold text-kumo-default">Users</h1>
+					<p className="text-sm text-kumo-subtle mt-1">
+						{users.data?.org.name || "Organization"} · signed in as {me.data?.email || "…"}
+					</p>
 				</div>
+				<Button
+					variant="primary"
+					size="sm"
+					icon={<PlusIcon size={16} />}
+					onClick={() => setInviteOpen(true)}
+				>
+					Invite user
+				</Button>
+			</div>
 
 				<div className="mb-4 flex flex-wrap items-center gap-3">
 					<div className="min-w-56 flex-1">
@@ -310,7 +282,6 @@ export default function UsersRoute() {
 						))}
 					</div>
 				)}
-			</div>
 
 			<Dialog.Root
 				open={inviteOpen}
@@ -423,6 +394,6 @@ export default function UsersRoute() {
 				loading={grantAccess.isPending}
 				onGrant={handleBatchGrant}
 			/>
-		</div>
+		</>
 	);
 }

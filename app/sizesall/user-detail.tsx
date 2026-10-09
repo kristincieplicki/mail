@@ -186,7 +186,7 @@ export default function UserDetailRoute() {
 		try {
 			await deleteUser.mutateAsync(user.id);
 			toastManager.add({ title: "User deleted" });
-			navigate("/users", { replace: true });
+			navigate("/settings?tab=users", { replace: true });
 		} catch (error) {
 			toastError(error, "Failed to delete user");
 		}
@@ -200,7 +200,7 @@ export default function UserDetailRoute() {
 						variant="ghost"
 						size="sm"
 						icon={<ArrowLeftIcon size={16} />}
-						onClick={() => navigate("/users")}
+						onClick={() => navigate("/settings?tab=users")}
 					>
 						Back to users
 					</Button>

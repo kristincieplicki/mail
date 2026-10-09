@@ -58,6 +58,7 @@ const staffKeys = {
 	staff: ["sizesall", "staff"] as const,
 	users: ["sizesall", "users"] as const,
 	memberships: (userId: string) => ["sizesall", "memberships", userId] as const,
+	defaultPrompt: ["sizesall", "default-prompt"] as const,
 };
 
 async function requestJson<T>(url: string, options: RequestInit = {}): Promise<T> {
@@ -197,6 +198,35 @@ export function useSaveMemberships() {
 		onSuccess: (_data, vars) => {
 			qc.invalidateQueries({ queryKey: staffKeys.memberships(vars.userId) });
 			qc.invalidateQueries({ queryKey: staffKeys.users });
+		},
+	});
+}
+
+export type DefaultPromptSettings = {
+	prompt: string;
+	builtin: string;
+	usingBuiltin: boolean;
+};
+
+export function useDefaultPrompt() {
+	const me = useMe();
+	return useQuery<DefaultPromptSettings>({
+		queryKey: staffKeys.defaultPrompt,
+		queryFn: () => requestJson<DefaultPromptSettings>("/api/v1/settings/default-prompt"),
+		enabled: me.data?.canManageUsers === true || me.data?.role === "admin",
+	});
+}
+
+export function useSaveDefaultPrompt() {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (prompt: string) =>
+			requestJson<DefaultPromptSettings>("/api/v1/settings/default-prompt", {
+				method: "PUT",
+				body: JSON.stringify({ prompt }),
+			}),
+		onSuccess: (data) => {
+			qc.setQueryData(staffKeys.defaultPrompt, data);
 		},
 	});
 }
