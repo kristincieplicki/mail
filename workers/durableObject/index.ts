@@ -288,11 +288,12 @@ export class MailboxDO extends DurableObject<Env> {
 			}));
 		}
 
-		// Non-draft folders: full threading logic
+		// Keep bodies and headers out of SQLite's window and grouping buffers.
+		// Only fetch message details for the latest IDs on the requested page.
 		const result = this.ctx.storage.sql.exec(
 			`WITH
 			folder_emails AS (
-				SELECT *,
+				SELECT id, date, thread_id,
 					COALESCE(thread_id, id) as raw_thread_id,
 					${NORMALIZED_SUBJECT_SQL} as normalized_subject
 				FROM emails
@@ -309,13 +310,33 @@ export class MailboxDO extends DurableObject<Env> {
 				FROM folder_emails
 				GROUP BY raw_thread_id, normalized_subject, thread_id
 			),
-			all_emails_with_conversation AS (
+			latest_in_folder AS (
 				SELECT
-					e.*,
-					COALESCE(tc.conversation_id, COALESCE(e.thread_id, e.id)) as conversation_id
+					fe.id, fe.date,
+					COALESCE(tc.conversation_id, fe.raw_thread_id) as conversation_id,
+					ROW_NUMBER() OVER (
+						PARTITION BY COALESCE(tc.conversation_id, fe.raw_thread_id)
+						ORDER BY fe.date DESC
+					) as rn
+				FROM folder_emails fe
+				LEFT JOIN thread_to_conversation tc
+					ON fe.raw_thread_id = tc.raw_thread_id
+			),
+			thread_page AS MATERIALIZED (
+				SELECT id, date, conversation_id
+				FROM latest_in_folder
+				WHERE rn = 1
+				ORDER BY date DESC
+				LIMIT ?2 OFFSET ?3
+			),
+			page_messages AS (
+				SELECT
+					e.folder_id, e.date, e.read, e.sender, p.conversation_id
 				FROM emails e
 				LEFT JOIN thread_to_conversation tc
 					ON COALESCE(e.thread_id, e.id) = tc.raw_thread_id
+				JOIN thread_page p
+					ON p.conversation_id = COALESCE(tc.conversation_id, e.thread_id, e.id)
 			),
 			conversation_stats AS (
 				SELECT
@@ -325,11 +346,7 @@ export class MailboxDO extends DurableObject<Env> {
 					SUM(CASE WHEN read = 1 THEN 1 ELSE 0 END) as thread_read_count,
 					GROUP_CONCAT(DISTINCT sender) as participants,
 					SUM(CASE WHEN folder_id = (SELECT id FROM folders WHERE name = 'draft' LIMIT 1) THEN 1 ELSE 0 END) as has_draft
-				FROM all_emails_with_conversation
-				WHERE conversation_id IN (
-					SELECT DISTINCT conversation_id FROM all_emails_with_conversation
-					WHERE folder_id = (SELECT id FROM folders WHERE name = ?1 OR id = ?1 LIMIT 1)
-				)
+				FROM page_messages
 				GROUP BY conversation_id
 			),
 			latest_message_per_conversation AS (
@@ -337,38 +354,25 @@ export class MailboxDO extends DurableObject<Env> {
 					conversation_id,
 					folder_id,
 					ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY date DESC) as rn
-				FROM all_emails_with_conversation
-			),
-			latest_in_folder AS (
-				SELECT
-					fe.*,
-					COALESCE(tc.conversation_id, fe.raw_thread_id) as conversation_id,
-					ROW_NUMBER() OVER (
-						PARTITION BY COALESCE(tc.conversation_id, fe.raw_thread_id)
-						ORDER BY fe.date DESC
-					) as rn
-				FROM folder_emails fe
-				LEFT JOIN thread_to_conversation tc
-					ON fe.raw_thread_id = tc.raw_thread_id
+				FROM page_messages
 			)
 			SELECT
-				lif.id, lif.subject, lif.sender, lif.recipient, lif.date,
-				lif.read, lif.starred, lif.thread_id, lif.folder_id,
-				lif.in_reply_to, lif.email_references,
-				SUBSTR(lif.body, 1, 300) as snippet,
+				e.id, e.subject, e.sender, e.recipient, e.date,
+				e.read, e.starred, e.thread_id, e.folder_id,
+				e.in_reply_to, e.email_references,
+				SUBSTR(e.body, 1, 300) as snippet,
 				cs.thread_count, cs.thread_unread_count, cs.participants,
 				CASE WHEN lmc.folder_id != (SELECT id FROM folders WHERE name = 'sent' LIMIT 1)
 					AND lmc.folder_id != (SELECT id FROM folders WHERE name = 'draft' LIMIT 1)
 					AND cs.thread_read_count > 0
 					THEN 1 ELSE 0 END as needs_reply,
 				CASE WHEN cs.has_draft > 0 THEN 1 ELSE 0 END as has_draft
-			FROM latest_in_folder lif
-			JOIN conversation_stats cs ON lif.conversation_id = cs.conversation_id
+			FROM thread_page p
+			JOIN emails e ON e.id = p.id
+			JOIN conversation_stats cs ON p.conversation_id = cs.conversation_id
 			LEFT JOIN latest_message_per_conversation lmc
-				ON lmc.conversation_id = lif.conversation_id AND lmc.rn = 1
-			WHERE lif.rn = 1
-			ORDER BY lif.date DESC
-			LIMIT ?2 OFFSET ?3`,
+				ON lmc.conversation_id = p.conversation_id AND lmc.rn = 1
+			ORDER BY p.date DESC`,
 			folder, limit, offset
 		);
 
