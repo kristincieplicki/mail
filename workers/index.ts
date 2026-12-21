@@ -144,7 +144,13 @@ app.get("/api/v1/mailboxes", async (c) => {
 	const remoteMailboxes = await fetchRemoteMailboxes(c.env, email);
 	const seen = new Set(allMailboxes.map((mailbox) => mailbox.id.toLowerCase()));
 	for (const mailbox of remoteMailboxes) {
-		if (!seen.has(mailbox.id)) allMailboxes.push(mailbox);
+		if (!seen.has(mailbox.id)) {
+			allMailboxes.push({
+				id: mailbox.id,
+				email: mailbox.email,
+				updatedAt: mailbox.updatedAt || "",
+			});
+		}
 	}
 	// 目标账号把完整列表交给主站，由主站按自己的授权过滤。
 	const mailboxes = remoteInboxAcceptsProxy(c.env)
