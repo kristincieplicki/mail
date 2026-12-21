@@ -4,6 +4,7 @@ import type { Env } from "../types";
 import type { MailboxContext } from "../lib/mailbox";
 import { normalizeEmail, readAccessEmail, requireStaffRole } from "./acl";
 import { isPasswordAuthEnabled } from "./auth";
+import { remoteInboxAcceptsProxy, remoteInboxUser } from "./remote-inbox";
 import {
 	findUserByEmail,
 	hasMailboxRole,
@@ -43,6 +44,16 @@ function pathname(c: Context): string {
 
 export async function sizesallGate(c: Context<GateApp>, next: Next) {
 	const path = pathname(c);
+	// 被主收件箱转发的账号不提供独立登录页，只接受内部转发。
+	if (remoteInboxAcceptsProxy(c.env)) {
+		const proxiedEmail = remoteInboxUser(c.req, c.env);
+		// 目标账号只接受主站转发；成员授权以主站 IAM 为准。
+		if (proxiedEmail) {
+			c.set("skipAccess", true);
+			return next();
+		}
+		return c.text("Not found", 404);
+	}
 	if (isPublicPath(path)) {
 		c.set("skipAccess", true);
 		return next();
@@ -50,6 +61,12 @@ export async function sizesallGate(c: Context<GateApp>, next: Next) {
 
 	const sessionEmail = await readAccessEmail(c.req, c.env);
 	if (sessionEmail && (import.meta.env.DEV || (await requireStaffRole(c.env, sessionEmail, "staff")))) {
+		c.set("skipAccess", true);
+		return next();
+	}
+
+	const proxiedEmail = remoteInboxUser(c.req, c.env);
+	if (proxiedEmail && (await requireStaffRole(c.env, proxiedEmail, "staff"))) {
 		c.set("skipAccess", true);
 		return next();
 	}
@@ -75,6 +92,8 @@ export async function sizesallGate(c: Context<GateApp>, next: Next) {
 
 export function registerMailboxAcl(app: Hono<MailboxContext>) {
 	app.use("/api/v1/mailboxes", async (c, next) => {
+		// 主站已完成登录和授权，目标账号不再按本地 IAM 拦截转发请求。
+		if (remoteInboxUser(c.req, c.env)) return next();
 		const email = await readAccessEmail(c.req, c.env);
 		if (!(await requireStaffRole(c.env, email, "staff"))) {
 			return c.json({ error: "Not authorized" }, 403);
@@ -86,6 +105,7 @@ export function registerMailboxAcl(app: Hono<MailboxContext>) {
 	});
 
 	app.use("/api/v1/mailboxes/*", async (c, next) => {
+		if (remoteInboxUser(c.req, c.env)) return next();
 		const email = await readAccessEmail(c.req, c.env);
 		if (!(await requireStaffRole(c.env, email, "staff"))) {
 			return c.json({ error: "Not authorized" }, 403);

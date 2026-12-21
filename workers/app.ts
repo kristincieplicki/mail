@@ -11,6 +11,7 @@ import { EmailMCP } from "./mcp";
 import type { Env } from "./types";
 import { readAccessEmail, requireStaffRole } from "./sizesall/acl";
 import { authorizeAgentPath, sizesallGate } from "./sizesall/gate";
+import { isRemoteMailbox, mailboxIdFromRequestPath, proxyRemoteInbox, remoteInboxUser } from "./sizesall/remote-inbox";
 
 export { MailboxDO } from "./durableObject";
 export { EmailAgent } from "./agent";
@@ -108,8 +109,13 @@ app.route("/", apiApp);
 
 // Agent WebSocket routing - must be before React Router catch-all
 app.all("/agents/*", async (c) => {
-	if (!import.meta.env.DEV && !(await authorizeAgentPath(c.env, await readAccessEmail(c.req, c.env), c.req.path))) {
+	const agentEmail = await readAccessEmail(c.req, c.env);
+	if (!remoteInboxUser(c.req, c.env) && !import.meta.env.DEV && !(await authorizeAgentPath(c.env, agentEmail, c.req.path))) {
 		return c.text("Forbidden", 403);
+	}
+	const remoteMailboxId = mailboxIdFromRequestPath(c.req.path);
+	if (isRemoteMailbox(c.env, remoteMailboxId)) {
+		return proxyRemoteInbox(c.req.raw, c.env, agentEmail);
 	}
 	const response = await routeAgentRequest(c.req.raw, c.env);
 	if (response) return response;

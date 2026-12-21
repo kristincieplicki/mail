@@ -23,6 +23,13 @@ import type { Env } from "./types";
 import { requireMailbox, type MailboxContext } from "./lib/mailbox";
 import { readAccessEmail } from "./sizesall/acl";
 import { filterMailboxList, registerMailboxAcl } from "./sizesall/gate";
+import {
+	fetchRemoteMailboxes,
+	isRemoteMailbox,
+	mailboxIdFromRequestPath,
+	proxyRemoteInbox,
+	remoteInboxAcceptsProxy,
+} from "./sizesall/remote-inbox";
 import { registerIamRoutes } from "./sizesall/iam-api";
 import { registerStaffRoutes } from "./sizesall/staff-api";
 
@@ -104,6 +111,18 @@ app.use("/api/*", cors({
 	},
 }));
 registerMailboxAcl(app);
+app.use("/api/v1/mailboxes/:mailboxId", async (c, next) => {
+	const mailboxId = mailboxIdFromRequestPath(new URL(c.req.url).pathname);
+	if (!isRemoteMailbox(c.env, mailboxId)) return next();
+	const email = await readAccessEmail(c.req, c.env);
+	return proxyRemoteInbox(c.req.raw, c.env, email);
+});
+app.use("/api/v1/mailboxes/:mailboxId/*", async (c, next) => {
+	const mailboxId = mailboxIdFromRequestPath(new URL(c.req.url).pathname);
+	if (!isRemoteMailbox(c.env, mailboxId)) return next();
+	const email = await readAccessEmail(c.req, c.env);
+	return proxyRemoteInbox(c.req.raw, c.env, email);
+});
 app.use("/api/v1/mailboxes/:mailboxId/*", requireMailbox);
 registerIamRoutes(app);
 registerStaffRoutes(app);
@@ -122,8 +141,20 @@ app.get("/api/v1/config", (c) => {
 app.get("/api/v1/mailboxes", async (c) => {
 	const allMailboxes = await listMailboxes(c.env.BUCKET);
 	const email = await readAccessEmail(c.req, c.env);
-	const mailboxes = await filterMailboxList(c.env, email, allMailboxes);
+	const remoteMailboxes = await fetchRemoteMailboxes(c.env, email);
+	const seen = new Set(allMailboxes.map((mailbox) => mailbox.id.toLowerCase()));
+	for (const mailbox of remoteMailboxes) {
+		if (!seen.has(mailbox.id)) allMailboxes.push(mailbox);
+	}
+	// 目标账号把完整列表交给主站，由主站按自己的授权过滤。
+	const mailboxes = remoteInboxAcceptsProxy(c.env)
+		? allMailboxes
+		: await filterMailboxList(c.env, email, allMailboxes);
+	const remoteUnread = new Map(remoteMailboxes.map((mailbox) => [mailbox.id, mailbox.unreadCount ?? 0]));
 	const withUnreadCounts = await mapWithConcurrency(mailboxes, 10, async (mailbox) => {
+		if (remoteUnread.has(mailbox.id)) {
+			return { ...mailbox, unreadCount: remoteUnread.get(mailbox.id) ?? 0 };
+		}
 		try {
 			const folders = await getMailboxStub(c.env, mailbox.id).getFolders();
 			const inbox = folders.find((folder) => folder.id === Folders.INBOX);

@@ -8,7 +8,7 @@ import {
 	requestIsHttps,
 	sessionCookieHeader,
 } from "./auth";
-import { listMailboxes } from "../lib/email-helpers";
+import { listAssignableMailboxes } from "./remote-inbox";
 import {
 	bootstrapEmail,
 	findUserByEmail,
@@ -167,7 +167,7 @@ export function registerIamRoutes(app: App) {
 			return c.json({ error: "Admin access required" }, 403);
 		}
 		const iam = await loadOrCreateIam(c.env);
-		const mailboxes = await listMailboxes(c.env.BUCKET);
+		const mailboxes = await listAssignableMailboxes(c.env, email);
 		return c.json({
 			org: iam.org,
 			users: iam.users.map((user) => ({
@@ -188,7 +188,7 @@ export function registerIamRoutes(app: App) {
 		const iam = await loadOrCreateIam(c.env);
 		const user = findUserById(iam, c.req.param("id")!);
 		if (!user) return c.json({ error: "User not found" }, 404);
-		const mailboxes = await listMailboxes(c.env.BUCKET);
+		const mailboxes = await listAssignableMailboxes(c.env, email);
 		return c.json({
 			user: { ...publicUser(user), mailboxCount: mailboxCountFor(iam, user.id) },
 			mailboxes,

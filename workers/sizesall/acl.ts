@@ -11,6 +11,7 @@ import {
 	type AclDocument,
 } from "./acl-store";
 import { emailFromSessionCookie } from "./auth";
+import { remoteInboxUser } from "./remote-inbox";
 import {
 	findUserByEmail,
 	isIamConfigured,
@@ -58,6 +59,8 @@ export async function readAccessEmail(
 	if (env) {
 		const sessionEmail = await emailFromSessionCookie(request, env);
 		if (sessionEmail) return sessionEmail;
+		const proxiedEmail = remoteInboxUser(request, env);
+		if (proxiedEmail) return proxiedEmail;
 	}
 	if (import.meta.env.DEV) {
 		return normalizeEmail(request.header("x-dev-email") || "dev@localhost");

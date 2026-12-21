@@ -10,4 +10,9 @@ export interface Env extends Cloudflare.Env {
 	AUTH_SECRET?: string;
 	BOOTSTRAP_ADMIN_EMAIL?: string;
 	BOOTSTRAP_ADMIN_PASSWORD?: string;
+	// 跨账号收件箱：主站转发，目标站接受内部请求。
+	REMOTE_INBOX_ORIGIN?: string;
+	REMOTE_INBOX_SECRET?: string;
+	REMOTE_INBOX_ACCEPT?: string;
+	REMOTE_MAILBOXES?: string;
 }
